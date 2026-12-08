@@ -2,6 +2,7 @@
 // site does not depend on the public Overpass servers when someone visits.
 // Run by .github/workflows/osm-data.yml, or locally: node scripts/prefetch-osm.mjs
 //   --force          refetch campuses that already have a file
+//   --before=MS      refetch files saved before this time (epoch ms); newer ones are kept
 //   --only=slug,...  just these campuses
 //   --minutes=N      stop after N minutes (default 320); a rerun picks up where it stopped
 import fs from 'fs';
@@ -18,7 +19,9 @@ let list = JSON.parse(fs.readFileSync(path.join(root, 'data/campuses.json'), 'ut
   .map(r => ({ name: r[0], lat: r[1], lng: r[2], slug: r[5] || slugify(r[0]) }))
   .filter(c => c.lat != null);
 if (args.only) { const want = new Set(String(args.only).split(',')); list = list.filter(c => want.has(c.slug)); }
-if (!args.force) list = list.filter(c => !fs.existsSync(path.join(outDir, c.slug + '.json')));
+const fileOf = c => path.join(outDir, c.slug + '.json');
+if (args.before) list = list.filter(c => !fs.existsSync(fileOf(c)) || fs.statSync(fileOf(c)).mtimeMs < Number(args.before));
+else if (!args.force) list = list.filter(c => !fs.existsSync(fileOf(c)));
 
 const deadline = Date.now() + Number(args.minutes || 320) * 60000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,3 +50,5 @@ await Promise.all([0, 1].map(async () => {   // two at a time keeps us polite to
 }));
 console.log(`saved ${done} (${empty} with nothing mapped), failed ${failed.length}, left ${queue.length}`);
 if (failed.length) console.log('failed: ' + failed.join(', '));
+// how many are still to do (failed ones count, so a later round retries them)
+fs.writeFileSync(path.join(root, '.osm-left'), String(queue.length + failed.length));
