@@ -15,7 +15,10 @@ Import this folder as a new project. No settings to change: `vercel.json` and
 - `data/campuses.json` holds 945 campuses as `[name, lat, lng, state, city, slug?]`.
   Coordinates come from the US Department of Education IPEDS directory, with
   hand-placed fixes for multi-campus schools and all Canadian campuses.
-- When someone opens a campus, `/api/osm` asks OpenStreetMap (Overpass) for the
+- Each campus map is saved in `data/osm/<slug>.json` by the **Save campus maps**
+  GitHub Action (Actions tab, Run workflow). It refreshes every three months.
+  The site reads these files first, so visitors never wait on OpenStreetMap.
+- For a campus without a saved file, `/api/osm` asks OpenStreetMap (Overpass) for the
   campus outline, buildings, paths and food places, shrinks it, and the Vercel
   CDN caches the answer for 30 days. If the function is unavailable the browser
   asks Overpass directly.
