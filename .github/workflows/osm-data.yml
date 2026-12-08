@@ -33,17 +33,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Fetch campus maps
-        run: |
-          ARGS="--minutes=320"
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
-          if [ -n "${{ inputs.only }}" ]; then ARGS="$ARGS --only=${{ inputs.only }}"; fi
-          node scripts/prefetch-osm.mjs $ARGS
-      - name: Commit saved maps
+      - name: Fetch and save campus maps in rounds
         run: |
           git config user.name "campusbite-maps-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data/osm
-          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
-          git commit -m "Update saved campus maps"
-          git push
+          START=$(date +%s%3N)
+          ARGS=""
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force }}" = "true" ]; then ARGS="--before=$START"; fi
+          if [ -n "${{ inputs.only }}" ]; then ARGS="$ARGS --only=${{ inputs.only }}"; fi
+          LAST=-1
+          for ROUND in $(seq 1 13); do
+            node scripts/prefetch-osm.mjs --minutes=24 $ARGS
+            LEFT=$(cat .osm-left 2>/dev/null || echo 0)
+            git add data/osm
+            if ! git diff --cached --quiet; then
+              git commit -m "Save campus maps (round $ROUND, $LEFT left)"
+              git pull --rebase origin main
+              git push origin HEAD:main
+            fi
+            echo "Round $ROUND done, $LEFT left"
+            if [ "$LEFT" = "0" ] || [ "$LEFT" = "$LAST" ]; then break; fi
+            LAST=$LEFT
+          done
