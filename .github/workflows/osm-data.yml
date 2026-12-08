@@ -1,21 +1,18 @@
 name: Save campus maps
 
-# Fetches every campus from OpenStreetMap into data/osm/ so the site
-# never has to wait on the public Overpass servers. Run it by hand from the
-# Actions tab; it also refreshes itself on the 1st of every third month.
+# Builds every campus map from the OpenStreetMap state and province files on
+# Geofabrik, in 10 parallel jobs, then commits them to data/osm/. The site reads
+# those files first, so a campus opens instantly. Run it from the Actions tab;
+# it also refreshes itself on the 1st of every month.
 on:
   workflow_dispatch:
     inputs:
-      force:
-        description: "Refetch campuses that already have a saved map"
-        type: boolean
-        default: false
-      only:
-        description: "Only these campus slugs, comma separated (blank for all)"
+      states:
+        description: "Only these states or provinces, e.g. FL,GA,ON (blank for all)"
         required: false
         default: ""
   schedule:
-    - cron: "17 6 1 */3 *"
+    - cron: "17 6 1 * *"
 
 permissions:
   contents: write
@@ -25,33 +22,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  fetch:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Fetch and save campus maps in rounds
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install osmium
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          pip install -q osmium
+      - name: Build campus maps
+        run: |
+          if [ -n "${{ inputs.states }}" ]; then
+            if [ "${{ matrix.shard }}" != "0" ]; then echo "Only shard 0 runs a states list"; exit 0; fi
+            node scripts/build-from-osm-files.mjs --states=${{ inputs.states }}
+          else
+            node scripts/build-from-osm-files.mjs --shard=${{ matrix.shard }} --shards=10
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osm-${{ matrix.shard }}
+          path: data/osm/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  commit:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: osm-*
+          path: data/osm
+          merge-multiple: true
+      - name: Commit saved maps
         run: |
           git config user.name "campusbite-maps-bot"
           git config user.email "actions@users.noreply.github.com"
-          START=$(date +%s%3N)
-          ARGS=""
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force }}" = "true" ]; then ARGS="--before=$START"; fi
-          if [ -n "${{ inputs.only }}" ]; then ARGS="$ARGS --only=${{ inputs.only }}"; fi
-          LAST=-1
-          for ROUND in $(seq 1 13); do
-            node scripts/prefetch-osm.mjs --minutes=24 $ARGS
-            LEFT=$(cat .osm-left 2>/dev/null || echo 0)
-            git add data/osm
-            if ! git diff --cached --quiet; then
-              git commit -m "Save campus maps (round $ROUND, $LEFT left)"
-              git pull --rebase origin main
-              git push origin HEAD:main
-            fi
-            echo "Round $ROUND done, $LEFT left"
-            if [ "$LEFT" = "0" ] || [ "$LEFT" = "$LAST" ]; then break; fi
-            LAST=$LEFT
-          done
+          git add data/osm
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "Update saved campus maps ($(ls data/osm | wc -l) campuses)"
+          git pull --rebase origin main
+          git push origin HEAD:main
