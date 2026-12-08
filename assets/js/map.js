@@ -203,18 +203,26 @@ $('panelBody').addEventListener('mouseleave', () => {
 
 // ---------- level 3: the campus ----------
 const cache = new Map();
+// Order: the campus file saved in the repo (data/osm), then the cached API,
+// then OpenStreetMap straight from the browser.
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) throw new Error(url + ' ' + r.status);
+  const d = await r.json();
+  if (!d || d.error || !Array.isArray(d.d)) throw new Error(url + ' unusable');
+  return d;
+}
 async function getCampus(c) {
   if (cache.has(c.slug)) return cache.get(c.slug);
-  const key = 'cbmap2:' + c.slug;
+  const key = 'cbmap3:' + c.slug;
   try { const s = localStorage.getItem(key); if (s) { const d = JSON.parse(s); if (Date.now() - d.t < 1209600000) { cache.set(c.slug, d.v); return d.v; } } } catch (e) { }
   let data = null;
-  try {
-    const r = await fetch(`api/osm?lat=${c.lat}&lng=${c.lng}&name=${encodeURIComponent(c.name)}`);
-    if (r.ok && (r.headers.get('content-type') || '').includes('json')) data = await r.json();
-  } catch (e) { }
-  if (!data || data.error) data = await buildCampus({ lat: c.lat, lng: c.lng, name: c.name });
+  for (const url of [`data/osm/${encodeURIComponent(c.slug)}.json`, `api/osm?v=3&lat=${c.lat}&lng=${c.lng}&name=${encodeURIComponent(c.name)}`]) {
+    try { data = await getJSON(url); if (!data.empty) break; } catch (e) { data = null; }
+  }
+  if (!data || data.empty) data = await buildCampus({ lat: c.lat, lng: c.lng, name: c.name });
   cache.set(c.slug, data);
-  try { const s = JSON.stringify({ t: Date.now(), v: data }); if (s.length < 1.8e6) localStorage.setItem(key, s); } catch (e) { }
+  if (!data.empty) try { const s = JSON.stringify({ t: Date.now(), v: data }); if (s.length < 1.8e6) localStorage.setItem(key, s); } catch (e) { }
   return data;
 }
 

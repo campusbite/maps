@@ -2,28 +2,40 @@
 // Shared by the browser (assets/js/map.js) and the Vercel function (api/osm.js),
 // so the cached API response and the direct fallback produce the same shape.
 
+// Public Overpass servers, best first. Some answer with an error page or a
+// "banned" message while still saying 200 OK, so every answer is checked.
 export const ENDPOINTS = [
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
 ];
 
 const FOOD = /^(food_court|restaurant|cafe|fast_food|canteen|ice_cream)$/;
 const HALL_NAME = /(dining|commons|cafeteria|refectory|mess hall|food hall|marketplace|dining hall|eatery|servery|buffet)/i;
 const ROADS = 'primary|secondary|tertiary|residential|unclassified|service|pedestrian|footway|path|cycleway|living_street|steps|track';
 
-export async function overpass(q, fetchImpl = fetch, endpoints = ENDPOINTS) {
+export async function overpass(q, fetchImpl = fetch, endpoints = ENDPOINTS, timeoutMs = 40000) {
   let last;
   for (const url of endpoints) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl && setTimeout(() => ctl.abort(), timeoutMs);
     try {
       const r = await fetchImpl(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'data=' + encodeURIComponent(q)
+        body: 'data=' + encodeURIComponent(q),
+        signal: ctl ? ctl.signal : undefined
       });
       if (!r.ok) throw new Error('Overpass ' + r.status);
-      return await r.json();
+      const text = await r.text();
+      let j;
+      try { j = JSON.parse(text); } catch (e) { throw new Error('Overpass sent a non-JSON answer'); }
+      if (!j || !Array.isArray(j.elements)) throw new Error('Overpass: ' + (j && j.error || 'no elements'));
+      if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark)) throw new Error('Overpass: ' + j.remark);
+      return j;
     } catch (e) { last = e; }
+    finally { if (timer) clearTimeout(timer); }
   }
   throw last || new Error('Overpass unavailable');
 }
@@ -206,6 +218,7 @@ export function compact(els, campus, lat, lng, box) {
         const pr = ring(r, 0.8); if (pr.length < 3) continue;
         const nm = t.name || '';
         const hall = HALL_NAME.test(nm) || /^(dining|canteen)$/.test(t.amenity || '');
+        if (!isIn && campus && edgeDist(centre, campus.rings) > 220) continue;
         out.b.push(isIn ? (hall ? [pr, 1, nm] : nm ? [pr, 0, nm] : [pr]) : [pr, -1]);
         if (hall && isIn) hallBuildings.push({ r, nm, t });
       }
