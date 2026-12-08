@@ -12,7 +12,8 @@ export default async function handler(req, res) {
   try {
     const data = await buildCampus({ lat, lng, name });
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Cache-Control', 'public, s-maxage=2592000, stale-while-revalidate=604800');
+    // a campus with nothing on it may be a bad answer upstream: cache it briefly only
+    res.setHeader('Cache-Control', data.empty ? 'public, s-maxage=600' : 'public, s-maxage=2592000, stale-while-revalidate=604800');
     res.end(JSON.stringify(data));
   } catch (e) {
     res.statusCode = 502; res.setHeader('Content-Type', 'application/json');
