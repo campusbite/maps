@@ -16,7 +16,10 @@ Import this folder as a new project. No settings to change: `vercel.json` and
   Coordinates come from the US Department of Education IPEDS directory, with
   hand-placed fixes for multi-campus schools and all Canadian campuses.
 - Each campus map is saved in `data/osm/<slug>.json` by the **Save campus maps**
-  GitHub Action (Actions tab, Run workflow). It refreshes every three months.
+  GitHub Action (Actions tab, Run workflow). It downloads each state's
+  OpenStreetMap file from Geofabrik, cuts out every campus with osmium, and
+  builds all of them in 10 parallel jobs. It refreshes on the 1st of every month.
+  `scripts/prefetch-osm.mjs --only=slug` refreshes single campuses through Overpass.
   The site reads these files first, so visitors never wait on OpenStreetMap.
 - For a campus without a saved file, `/api/osm` asks OpenStreetMap (Overpass) for the
   campus outline, buildings, paths and food places, shrinks it, and the Vercel
