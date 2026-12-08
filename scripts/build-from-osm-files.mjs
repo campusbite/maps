@@ -1,7 +1,7 @@
 // Builds every campus map from the OpenStreetMap state and province files that
 // Geofabrik publishes, instead of asking the public Overpass servers campus by
-// campus. One download per state, one cut per state (osmium), no rate limits.
-// Needs: curl, osmium-tool, python3 with `pip install osmium`.
+// campus. One download and one streaming read per state, no rate limits.
+// Needs: curl and python3 with `pip install osmium`.
 //   node scripts/build-from-osm-files.mjs --shard=0 --shards=10   (one slice of the states)
 //   node scripts/build-from-osm-files.mjs --states=FL,GA          (just these)
 import fs from 'fs';
@@ -44,19 +44,14 @@ console.log(`states: ${states.join(', ')}`);
 for (const st of states) {
   const list = byState.get(st), url = urlFor(st);
   if (!url) { console.log(`no OpenStreetMap file for ${st}`); failed.push(...list.map(c => c.slug)); continue; }
-  const pbf = path.join(work, st + '.osm.pbf'), cut = path.join(work, st + '-cut'), raw = path.join(work, st + '-raw');
+  const pbf = path.join(work, st + '.osm.pbf'), raw = path.join(work, st + '-raw');
   try {
     console.log(`\n== ${st}: ${list.length} campuses, downloading ${url}`);
     run('curl', ['-fsSL', '--retry', '4', '--retry-delay', '10', '-o', pbf, url]);
-    fs.mkdirSync(cut, { recursive: true });
-    const extracts = list.map(c => {
-      const d = 0.024, dl = d / Math.cos(c.lat * Math.PI / 180);   // about 2.7 km each way
-      return { output: c.slug + '.osm.pbf', bbox: [c.lng - dl, c.lat - d, c.lng + dl, c.lat + d] };
-    });
-    fs.writeFileSync(path.join(work, st + '.json'), JSON.stringify({ directory: cut, extracts }));
-    run('osmium', ['extract', '-c', path.join(work, st + '.json'), '-s', 'smart', '--overwrite', pbf]);
+    const listFile = path.join(work, st + '.json');
+    fs.writeFileSync(listFile, JSON.stringify(list.map(c => ({ slug: c.slug, lat: c.lat, lng: c.lng }))));
+    run('python3', [path.join(root, 'scripts/pbf_to_elements.py'), pbf, listFile, raw]);
     fs.rmSync(pbf, { force: true });
-    run('python3', [path.join(root, 'scripts/pbf_to_elements.py'), cut, raw]);
     for (const c of list) {
       const f = path.join(raw, c.slug + '.json');
       if (!fs.existsSync(f)) { failed.push(c.slug); continue; }
@@ -69,7 +64,7 @@ for (const st of states) {
     console.log(`state ${st} failed: ${e.message}`);
     failed.push(...list.filter(c => !fs.existsSync(path.join(out, c.slug + '.json'))).map(c => c.slug));
   } finally {
-    for (const p of [pbf, cut, raw]) fs.rmSync(p, { recursive: true, force: true });
+    for (const p of [pbf, raw]) fs.rmSync(p, { recursive: true, force: true });
   }
 }
 console.log(`\nsaved ${ok} (${empty} with nothing mapped), failed ${failed.length}`);
