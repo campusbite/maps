@@ -1,6 +1,6 @@
 // CampusBite campus map: three levels in one stage.
 // 1. US & Canada  2. one state or province  3. one campus with its dining halls.
-import { buildCampus } from './osm-core.js';
+import { buildCampus } from './osm-core.js?v=3';
 
 {
 const $ = id => document.getElementById(id);
