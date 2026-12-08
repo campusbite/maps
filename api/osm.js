@@ -16,6 +16,7 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', data.empty ? 'public, s-maxage=600' : 'public, s-maxage=2592000, stale-while-revalidate=604800');
     res.end(JSON.stringify(data));
   } catch (e) {
+    console.error('osm failed', lat, lng, e && e.message);
     res.statusCode = 502; res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
     res.end(JSON.stringify({ error: 'map data unavailable' }));
