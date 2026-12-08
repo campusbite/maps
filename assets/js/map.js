@@ -1,6 +1,6 @@
 // CampusBite campus map: three levels in one stage.
 // 1. US & Canada  2. one state or province  3. one campus with its dining halls.
-import { buildCampus } from './osm-core.js?v=3';
+import { buildCampus, overpassRace } from './osm-core.js?v=4';
 
 {
 const $ = id => document.getElementById(id);
@@ -217,10 +217,10 @@ async function getCampus(c) {
   const key = 'cbmap3:' + c.slug;
   try { const s = localStorage.getItem(key); if (s) { const d = JSON.parse(s); if (Date.now() - d.t < 1209600000) { cache.set(c.slug, d.v); return d.v; } } } catch (e) { }
   let data = null;
-  for (const url of [`data/osm/${encodeURIComponent(c.slug)}.json`, `api/osm?v=3&lat=${c.lat}&lng=${c.lng}&name=${encodeURIComponent(c.name)}`]) {
+  for (const url of [`data/osm/${encodeURIComponent(c.slug)}.json`, `api/osm?v=4&lat=${c.lat}&lng=${c.lng}&name=${encodeURIComponent(c.name)}`]) {
     try { data = await getJSON(url); if (!data.empty) break; } catch (e) { data = null; }
   }
-  if (!data || data.empty) data = await buildCampus({ lat: c.lat, lng: c.lng, name: c.name });
+  if (!data || data.empty) data = await buildCampus({ lat: c.lat, lng: c.lng, name: c.name }, fetch, { ask: overpassRace });
   cache.set(c.slug, data);
   if (!data.empty) try { const s = JSON.stringify({ t: Date.now(), v: data }); if (s.length < 1.8e6) localStorage.setItem(key, s); } catch (e) { }
   return data;

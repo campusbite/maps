@@ -40,6 +40,15 @@ export async function overpass(q, fetchImpl = fetch, endpoints = ENDPOINTS, time
   throw last || new Error('Overpass unavailable');
 }
 
+// Ask the first `n` servers at once and keep the first good answer; if they
+// all fail, fall back to the rest one by one. Used by the browser, where one
+// person is waiting; the batch job asks one server at a time.
+export async function overpassRace(q, fetchImpl = fetch, endpoints = ENDPOINTS, n = 2) {
+  const first = endpoints.slice(0, n), rest = endpoints.slice(n);
+  try { return await Promise.any(first.map(u => overpass(q, fetchImpl, [u]))); }
+  catch (e) { if (!rest.length) throw e; return overpass(q, fetchImpl, rest); }
+}
+
 // ---------- geometry helpers (lat/lng) ----------
 const R = 6371008.8, rad = Math.PI / 180;
 function dist(a, b) { // [lat,lng]
@@ -188,13 +197,28 @@ function simplifyOpen(pts, tol) {
   return pts.filter((_, i) => keep[i]);
 }
 
-// Everything in one call: returns the compact campus map, or {empty:true}.
-export async function buildCampus({ lat, lng, name }, fetchImpl = fetch) {
-  const step1 = await overpass(campusQuery(lat, lng), fetchImpl);
+// Two requests per campus: which outline is the campus, then what is inside it.
+// `ask` is overpass (one server at a time) or overpassRace (browser).
+export async function buildCampus({ lat, lng, name }, fetchImpl = fetch, { ask = overpass, endpoints = ENDPOINTS } = {}) {
+  const step1 = await ask(campusQuery(lat, lng), fetchImpl, endpoints);
   const campus = pickCampus(step1.elements, lat, lng, name);
   const box = campusBox(campus, lat, lng);
-  const step2 = await overpass(detailQuery(box), fetchImpl);
+  const step2 = await ask(detailQuery(box), fetchImpl, endpoints);
   return compact(step2.elements || [], campus, lat, lng, box);
+}
+
+// Same result from elements already in hand (the OpenStreetMap file job).
+export function campusFromElements(els, { lat, lng, name }) {
+  const candidates = els.filter(e => (e.type === 'way' || e.type === 'relation') && /^(university|college)$/.test((e.tags || {}).amenity || ''));
+  const campus = pickCampus(candidates, lat, lng, name);
+  const box = campusBox(campus, lat, lng);
+  const inBox = p => p[0] >= box[0] && p[0] <= box[2] && p[1] >= box[1] && p[1] <= box[3];
+  const keep = els.filter(e => {
+    if (e.type === 'node') return inBox([e.lat, e.lon]);
+    const g = e.geometry || (e.members || []).flatMap(m => m.geometry || []);
+    return g.some(q => q && inBox([q.lat, q.lon]));
+  });
+  return compact(keep, campus, lat, lng, box);
 }
 
 export function compact(els, campus, lat, lng, box) {
