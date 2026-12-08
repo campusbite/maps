@@ -1,0 +1,49 @@
+name: Save campus maps
+
+# Fetches every campus from OpenStreetMap into data/osm/ so the site
+# never has to wait on the public Overpass servers. Run it by hand from the
+# Actions tab; it also refreshes itself on the 1st of every third month.
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Refetch campuses that already have a saved map"
+        type: boolean
+        default: false
+      only:
+        description: "Only these campus slugs, comma separated (blank for all)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "17 6 1 */3 *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: osm-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Fetch campus maps
+        run: |
+          ARGS="--minutes=320"
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          if [ -n "${{ inputs.only }}" ]; then ARGS="$ARGS --only=${{ inputs.only }}"; fi
+          node scripts/prefetch-osm.mjs $ARGS
+      - name: Commit saved maps
+        run: |
+          git config user.name "campusbite-maps-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/osm
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "Update saved campus maps"
+          git push
