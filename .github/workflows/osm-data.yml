@@ -43,14 +43,14 @@ jobs:
         run: |
           if [ -n "${{ inputs.states }}" ]; then
             if [ "${{ matrix.shard }}" != "0" ]; then echo "Only shard 0 runs a states list"; exit 0; fi
-            node scripts/build-from-osm-files.mjs --states=${{ inputs.states }}
+            node scripts/build-from-osm-files.mjs --states=${{ inputs.states }} --out=out/osm
           else
-            node scripts/build-from-osm-files.mjs --shard=${{ matrix.shard }} --shards=10
+            node scripts/build-from-osm-files.mjs --shard=${{ matrix.shard }} --shards=10 --out=out/osm
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: osm-${{ matrix.shard }}
-          path: data/osm/
+          path: out/osm/
           if-no-files-found: ignore
           retention-days: 3
 
@@ -60,11 +60,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - uses: actions/download-artifact@v4
         with:
           pattern: osm-*
-          path: data/osm
+          path: out/osm
           merge-multiple: true
+      - name: Check and merge maps
+        run: node scripts/merge-maps.mjs out/osm
       - name: Commit saved maps
         run: |
           git config user.name "campusbite-maps-bot"
