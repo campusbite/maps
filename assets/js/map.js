@@ -213,15 +213,17 @@ async function getJSON(url) {
   if (!d || d.error || !Array.isArray(d.d)) throw new Error(url + ' unusable');
   return d;
 }
+// drop copies saved by older versions of the page
+try { for (const k of Object.keys(localStorage)) if (/^cbmap[0-3]:/.test(k)) localStorage.removeItem(k); } catch (e) { }
 function savedMap(c) {
-  if (!pending.has(c.slug)) pending.set(c.slug, getJSON(`data/osm/${encodeURIComponent(c.slug)}.json`).catch(() => null));
+  if (!pending.has(c.slug)) pending.set(c.slug, getJSON(`data/osm/${encodeURIComponent(c.slug)}.json?v=7`).catch(() => null));
   return pending.get(c.slug);
 }
 // start downloading a campus as soon as someone points at it
 function prefetch(c) { if (c && c.lat != null && !cache.has(c.slug)) savedMap(c); }
 async function getCampus(c) {
   if (cache.has(c.slug)) return cache.get(c.slug);
-  const key = 'cbmap3:' + c.slug;
+  const key = 'cbmap4:' + c.slug;
   try { const s = localStorage.getItem(key); if (s) { const d = JSON.parse(s); if (Date.now() - d.t < 1209600000) { cache.set(c.slug, d.v); return d.v; } } } catch (e) { }
   let data = await savedMap(c);   // saved in the repo: instant
   if (!data || data.empty) data = await buildCampus({ lat: c.lat, lng: c.lng, name: c.name }, fetch, { ask: overpassRace });
