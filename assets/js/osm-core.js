@@ -161,17 +161,21 @@ export function detailQuery(b) { // [s,w,n,e]
     `);out geom;`;
 }
 
+const CAP = 0.019; // half-size of the largest window we draw, in degrees of latitude (about 2.1 km)
+function isHuge(campus) {
+  if (!campus) return false;
+  const b = bboxOf(campus.rings);
+  return (b[2] - b[0]) > 2 * CAP || (b[3] - b[1]) * Math.cos((b[0] + b[2]) / 2 * rad) > 2 * CAP;
+}
 function campusBox(campus, lat, lng) {
-  let b;
-  if (campus) {
-    b = bboxOf(campus.rings);
-    const pad = 0.0012; b = [b[0] - pad, b[1] - pad / Math.cos(lat * rad), b[2] + pad, b[3] + pad / Math.cos(lat * rad)];
-  } else {
-    const d = 0.0085; b = [lat - d, lng - d / Math.cos(lat * rad), lat + d, lng + d / Math.cos(lat * rad)];
+  // Huge outlines (a university plus its airport and farms) would drift the
+  // window off the main campus, so those use a window around the school's own point.
+  if (!campus || isHuge(campus)) {
+    const h = campus ? CAP : 0.0085, g = h / Math.cos(lat * rad);
+    return [lat - h, lng - g, lat + h, lng + g];
   }
-  // cap to ~4.2 km square around the centre of the box
-  const cl = (b[0] + b[2]) / 2, cg = (b[1] + b[3]) / 2, hl = 0.019, hg = 0.019 / Math.cos(cl * rad);
-  return [Math.max(b[0], cl - hl), Math.max(b[1], cg - hg), Math.min(b[2], cl + hl), Math.min(b[3], cg + hg)];
+  const b = bboxOf(campus.rings), pad = 0.0012;
+  return [b[0] - pad, b[1] - pad / Math.cos(lat * rad), b[2] + pad, b[3] + pad / Math.cos(lat * rad)];
 }
 
 // Douglas-Peucker on projected ints
@@ -225,7 +229,8 @@ export function campusFromElements(els, { lat, lng, name }) {
 
 export function compact(els, campus, lat, lng, box) {
   // projection centre = campus centroid (bbox centre) or the point
-  const c0 = campus ? (() => { const b = bboxOf(campus.rings); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; })() : [lat, lng];
+  const huge = isHuge(campus);
+  const c0 = campus && !huge ? (() => { const b = bboxOf(campus.rings); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; })() : [lat, lng];
   const kx = Math.cos(c0[0] * rad) * 111320, ky = 110540;
   const P = ([la, ln]) => [Math.round((ln - c0[1]) * kx), Math.round((c0[0] - la) * ky)];
   const ring = (r, tol) => simplify(r.map(P), tol);
@@ -233,6 +238,8 @@ export function compact(els, campus, lat, lng, box) {
 
   const out = { v: 2, c: c0, k: [kx, ky], box, campus: campus ? { name: campus.name, id: campus.id, rings: campus.rings.map(r => ring(r, 2)) } : null,
     b: [], r: [], g: [], w: [], pk: [], d: [] };
+  // the window the page should open on (huge campuses only)
+  if (huge && box) { const a = P([box[2], box[1]]), z = P([box[0], box[3]]); out.view = [a[0], a[1], z[0], z[1]]; }
   const hallBuildings = [];
   for (const el of els) {
     const t = el.tags || {};

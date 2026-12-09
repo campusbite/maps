@@ -1,6 +1,6 @@
 // CampusBite campus map: three levels in one stage.
 // 1. US & Canada  2. one state or province  3. one campus with its dining halls.
-import { buildCampus, overpassRace } from './osm-core.js?v=5';
+import { buildCampus, overpassRace } from './osm-core.js?v=6';
 
 {
 const $ = id => document.getElementById(id);
@@ -287,7 +287,8 @@ function drawCampus(d) {
   // extent for fitting: campus grounds, else buildings + spots
   let xs = [], ys = [];
   const add = pts => { for (const p of pts) { xs.push(p[0]); ys.push(p[1]); } };
-  if (rings.length) rings.forEach(add); else { d.b.filter(b => b[1] !== -1).forEach(b => add(b[0])); add(d.d.map(s => [s[2], s[3]])); }
+  if (d.view) add([[d.view[0], d.view[1]], [d.view[2], d.view[3]]]);
+  else if (rings.length) rings.forEach(add); else { d.b.filter(b => b[1] !== -1).forEach(b => add(b[0])); add(d.d.map(s => [s[2], s[3]])); }
   if (!xs.length) add([[-500, -500], [500, 500]]);
   S.ext = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   if (!d.campus && !d.b.length) {
