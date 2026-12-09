@@ -4,6 +4,7 @@
 // Needs: curl and python3 with `pip install osmium`.
 //   node scripts/build-from-osm-files.mjs --shard=0 --shards=10   (one slice of the states)
 //   node scripts/build-from-osm-files.mjs --states=FL,GA          (just these)
+//   --out=DIR   write the maps somewhere other than data/osm
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -34,7 +35,7 @@ else if (args.shards) {
   states = mine;
 }
 
-const out = path.join(root, 'data/osm');
+const out = path.resolve(root, String(args.out || 'data/osm'));
 fs.mkdirSync(out, { recursive: true });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'cbosm-'));
 const run = (cmd, a) => execFileSync(cmd, a, { stdio: 'inherit' });
