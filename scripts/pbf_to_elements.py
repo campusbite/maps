@@ -65,23 +65,37 @@ def main(pbf, campus_file, out):
     def tags_of(o):
         return {t.k: t.v for t in o.tags if t.k in KEEP}
 
+    cells = set(grid)
+
+    def near(loc):
+        return (math.floor(loc.lat / CELL), math.floor(loc.lon / CELL)) in cells
+
     keys = ('building', 'highway', 'leisure', 'landuse', 'natural', 'waterway', 'amenity')
     fp = osmium.FileProcessor(pbf).with_locations('sparse_mem_array').with_areas().with_filter(osmium.filter.KeyFilter(*keys))
     n = 0
     for o in fp:
         n += 1
-        if o.is_node():
-            t = {x.k: x.v for x in o.tags}
-            if not (FOOD.match(t.get('amenity', '')) and t.get('name')) or not o.location.valid():
+        if o.is_way():
+            # cheap test first: is any sampled node in a grid cell near a campus?
+            nodes = o.nodes
+            m = len(nodes)
+            if m < 2:
                 continue
-            pt = (o.location.lat, o.location.lon)
-            for i in hits([pt]):
-                found[i].append({'type': 'node', 'id': o.id, 'lat': pt[0], 'lon': pt[1], 'tags': tags_of(o)})
-        elif o.is_way():
+            step = max(1, m // 12)
+            close = False
+            for k in range(0, m, step):
+                loc = nodes[k].location
+                if loc.valid() and near(loc):
+                    close = True
+                    break
+            if not close:
+                last = nodes[m - 1].location
+                if not (last.valid() and near(last)):
+                    continue
             t = {x.k: x.v for x in o.tags}
             if not wanted(t):
                 continue
-            pts = [(nd.location.lat, nd.location.lon) for nd in o.nodes if nd.location.valid()]
+            pts = [(nd.location.lat, nd.location.lon) for nd in nodes if nd.location.valid()]
             if len(pts) < 2:
                 continue
             idx = hits(pts)
@@ -89,6 +103,16 @@ def main(pbf, campus_file, out):
                 el = {'type': 'way', 'id': o.id, 'tags': tags_of(o), 'geometry': [{'lat': a, 'lon': b} for a, b in pts]}
                 for i in idx:
                     found[i].append(el)
+        elif o.is_node():
+            loc = o.location
+            if not (loc.valid() and near(loc)):
+                continue
+            a = o.tags.get('amenity')
+            if not a or not FOOD.match(a) or 'name' not in o.tags:
+                continue
+            pt = (loc.lat, loc.lon)
+            for i in hits([pt]):
+                found[i].append({'type': 'node', 'id': o.id, 'lat': pt[0], 'lon': pt[1], 'tags': tags_of(o)})
         elif o.is_area():
             if o.from_way():
                 continue  # closed ways already came through as ways
