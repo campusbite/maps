@@ -1,6 +1,6 @@
 // CampusBite campus map: three levels in one stage.
 // 1. US & Canada  2. one state or province  3. one campus with its dining halls.
-import { buildCampus, overpassRace } from './osm-core.js?v=4';
+import { buildCampus, overpassRace } from './osm-core.js?v=5';
 
 {
 const $ = id => document.getElementById(id);
@@ -98,6 +98,7 @@ function layout() {
     .attr('cx', c => P(c)[0]).attr('cy', c => P(c)[1])
     .on('click', (e, c) => { e.stopPropagation(); go('#campus-' + c.slug); })
     .on('mousemove', (e, c) => showTip(e, c.name, c.city + ', ' + c.st))
+    .on('pointerenter', (e, c) => prefetch(c))
     .on('mouseleave', hideTip);
   applyRegionStyle();
   if (S.level === 'region' || S.level === 'campus') zoomRegion(S.region, false); else svg.call(zoom.transform, d3.zoomIdentity);
@@ -190,6 +191,7 @@ $('panelBody').addEventListener('click', e => {
   else if (b.dataset.c) go('#campus-' + b.dataset.c);
   else if (b.dataset.d != null) focusSpot(+b.dataset.d);
 });
+$('panelBody').addEventListener('pointerover', e => { const b = e.target.closest('.row[data-c]'); if (b) prefetch(bySlug.get(b.dataset.c)); });
 $('panelBody').addEventListener('mouseover', e => {
   const b = e.target.closest('.row');
   if (S.level === 'region') gDots.selectAll('circle').classed('hot', c => b && c.slug === b.dataset.c);
@@ -202,9 +204,8 @@ $('panelBody').addEventListener('mouseleave', () => {
 });
 
 // ---------- level 3: the campus ----------
-const cache = new Map();
-// Order: the campus file saved in the repo (data/osm), then the cached API,
-// then OpenStreetMap straight from the browser.
+const cache = new Map();      // slug -> map data
+const pending = new Map();    // slug -> promise of the saved file, so a hover and a click share one download
 async function getJSON(url) {
   const r = await fetch(url);
   if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) throw new Error(url + ' ' + r.status);
@@ -212,14 +213,17 @@ async function getJSON(url) {
   if (!d || d.error || !Array.isArray(d.d)) throw new Error(url + ' unusable');
   return d;
 }
+function savedMap(c) {
+  if (!pending.has(c.slug)) pending.set(c.slug, getJSON(`data/osm/${encodeURIComponent(c.slug)}.json`).catch(() => null));
+  return pending.get(c.slug);
+}
+// start downloading a campus as soon as someone points at it
+function prefetch(c) { if (c && c.lat != null && !cache.has(c.slug)) savedMap(c); }
 async function getCampus(c) {
   if (cache.has(c.slug)) return cache.get(c.slug);
   const key = 'cbmap3:' + c.slug;
   try { const s = localStorage.getItem(key); if (s) { const d = JSON.parse(s); if (Date.now() - d.t < 1209600000) { cache.set(c.slug, d.v); return d.v; } } } catch (e) { }
-  let data = null;
-  for (const url of [`data/osm/${encodeURIComponent(c.slug)}.json`, `api/osm?v=4&lat=${c.lat}&lng=${c.lng}&name=${encodeURIComponent(c.name)}`]) {
-    try { data = await getJSON(url); if (!data.empty) break; } catch (e) { data = null; }
-  }
+  let data = await savedMap(c);   // saved in the repo: instant
   if (!data || data.empty) data = await buildCampus({ lat: c.lat, lng: c.lng, name: c.name }, fetch, { ask: overpassRace });
   cache.set(c.slug, data);
   if (!data.empty) try { const s = JSON.stringify({ t: Date.now(), v: data }); if (s.length < 1.8e6) localStorage.setItem(key, s); } catch (e) { }
@@ -416,6 +420,7 @@ q.addEventListener('input', () => {
   hits = terms.length ? S.placed.filter(c => { const n = norm(c.name + ' ' + c.city + ' ' + c.st + ' ' + (NAMES[c.st] || '')); return terms.every(t => n.includes(t)); })
     .sort((a, b) => (norm(b.name).startsWith(terms[0]) - norm(a.name).startsWith(terms[0])) || a.name.length - b.name.length).slice(0, 8) : [];
   sel = hits.length ? 0 : -1; renderHits();
+  if (hits[0]) prefetch(hits[0]);
 });
 q.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (hits.length) { sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; renderHits(); } }

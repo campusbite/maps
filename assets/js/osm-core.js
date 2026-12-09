@@ -13,6 +13,8 @@ export const ENDPOINTS = [
 
 const FOOD = /^(food_court|restaurant|cafe|fast_food|canteen|ice_cream)$/;
 const HALL_NAME = /(dining|commons|cafeteria|refectory|mess hall|food hall|marketplace|dining hall|eatery|servery|buffet)/i;
+// buildings: "Commons" alone is usually a residence-hall lounge, so it needs food inside to count
+const HALL_BUILDING = /(dining|cafeteria|refectory|mess hall|food hall|food court|marketplace|eatery|servery)/i;
 const ROADS = 'primary|secondary|tertiary|residential|unclassified|service|pedestrian|footway|path|cycleway|living_street|steps|track';
 
 export async function overpass(q, fetchImpl = fetch, endpoints = ENDPOINTS, timeoutMs = 40000) {
@@ -241,7 +243,7 @@ export function compact(els, campus, lat, lng, box) {
         const centre = r[0], isIn = inside(centre);
         const pr = ring(r, 0.8); if (pr.length < 3) continue;
         const nm = t.name || '';
-        const hall = HALL_NAME.test(nm) || /^(dining|canteen)$/.test(t.amenity || '');
+        const hall = HALL_BUILDING.test(nm) || /^(dining|canteen|food_court)$/.test(t.amenity || '');
         if (!isIn && campus && edgeDist(centre, campus.rings) > 220) continue;
         out.b.push(isIn ? (hall ? [pr, 1, nm] : nm ? [pr, 0, nm] : [pr]) : [pr, -1]);
         if (hall && isIn) hallBuildings.push({ r, nm, t });
